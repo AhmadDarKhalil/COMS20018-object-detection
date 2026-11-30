@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Detection playground</title>
+<style>
+:root {
+  --bg: #ffffff; --panel: #f3f6fb; --ink: #1f2937; --muted: #5b6472; --line: #d7dee8;
+  --navy: #14213d; --blue: #2a78d6; --orange: #eb6834; --green: #1baf7a; --red: #d63a3a; --gold: #e0b000;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #10151f; --panel: #1a2230; --ink: #e6ebf2; --muted: #9aa6b5; --line: #2c3748; --navy: #c9d8f2; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #10151f; --panel: #1a2230; --ink: #e6ebf2; --muted: #9aa6b5; --line: #2c3748; --navy: #c9d8f2; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 Calibri, "Segoe UI", Arial, sans-serif; }
+header { padding: 14px 16px 0; max-width: 1180px; margin: 0 auto; }
+h1 { margin: 0; font-size: 26px; color: var(--navy); }
+header p { margin: 4px 0 10px; color: var(--muted); }
+nav { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 2px solid var(--line); }
+nav button { border: 0; background: none; padding: 9px 16px; font: inherit; font-weight: 700; color: var(--muted); cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+nav button.on { color: var(--blue); border-bottom-color: var(--blue); }
+main { max-width: 1180px; margin: 0 auto; padding: 14px 16px 30px; }
+section { display: none; }
+section.on { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; }
+@media (max-width: 820px) { section.on { grid-template-columns: 1fr; } }
+.stage { background: var(--panel); border-radius: 10px; padding: 10px; }
+canvas { width: 100%; height: auto; display: block; border-radius: 6px; touch-action: none; }
+#cnms, #cpr { width: auto; max-width: 100%; max-height: 76vh; margin: 0 auto; }
+.side { display: flex; flex-direction: column; gap: 12px; }
+.card { background: var(--panel); border-radius: 10px; padding: 12px 14px; }
+.card h3 { margin: 0 0 6px; font-size: 17px; color: var(--navy); }
+.big { font-size: 34px; font-weight: 700; }
+.formula { font-size: 18px; }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0; }
+label { font-weight: 700; }
+input[type=range] { flex: 1; min-width: 140px; accent-color: var(--blue); }
+button.act { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+button.act:hover { border-color: var(--blue); }
+.ok { color: var(--green); font-weight: 700; }
+.bad { color: var(--red); font-weight: 700; }
+.muted { color: var(--muted); }
+.list { max-height: 260px; overflow: auto; font-size: 14px; border-top: 1px solid var(--line); margin-top: 6px; }
+.list div { display: flex; justify-content: space-between; padding: 2px 4px; border-bottom: 1px solid var(--line); }
+.list .kept { color: var(--green); font-weight: 700; }
+.list .gone { color: var(--red); }
+.list .cur { background: rgba(42, 120, 214, .15); }
+.key span { display: inline-block; width: 14px; height: 10px; margin-right: 4px; vertical-align: middle; border-radius: 2px; }
+select { font: inherit; padding: 3px 6px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; }
+footer { max-width: 1180px; margin: 0 auto; padding: 0 16px 20px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Detection playground</h1>
+  <p>COMS20018 Lecture 20 · drag, slide and step through IoU, non-maximum suppression and precision-recall</p>
+  <nav>
+    <button data-tab="iou" class="on">1 · IoU</button>
+    <button data-tab="nms">2 · NMS</button>
+    <button data-tab="pr">3 · Precision, recall and AP</button>
+  </nav>
+</header>
+<main>
+
+<section id="iou" class="on">
+  <div class="stage"><canvas id="ciou" width="720" height="480"></canvas>
+    <p class="muted" style="margin:6px 2px 0">Drag a box to move it; drag a corner to resize it. Green: ground truth. Orange: prediction.</p></div>
+  <div class="side">
+    <div class="card"><h3>Intersection over union</h3>
+      <div class="big" id="iouval">0.00</div>
+      <div class="formula" id="iouform"></div>
+      <div id="iouverdict" style="margin-top:6px"></div>
+    </div>
+    <div class="card"><h3>Threshold</h3>
+      <div class="row"><label for="iouthr">correct if IoU ≥</label><input type="range" id="iouthr" min="0.1" max="0.95" step="0.05" value="0.5"><b id="iouthrv">0.50</b></div>
+      <div class="row"><button class="act" id="iouhalf">shift by half a box</button><button class="act" id="iousmall">small box</button><button class="act" id="ioureset">reset</button></div>
+      <p class="muted" style="margin:4px 0 0">Try: move the prediction right by half its width. Is it still correct?</p>
+    </div>
+  </div>
+</section>
+
+<section id="nms">
+  <div class="stage"><canvas id="cnms" width="720" height="960"></canvas></div>
+  <div class="side">
+    <div class="card"><h3>Greedy NMS, one class at a time</h3>
+      <ol style="margin:4px 0 6px 18px; padding:0">
+        <li>sort the boxes by score</li><li>keep the best remaining box</li>
+        <li>remove every box of the same class with IoU &gt; threshold</li><li>repeat</li></ol>
+      <div class="row"><label for="nmsimg">photo</label><select id="nmsimg"></select></div>
+      <div class="row"><label for="nmsthr">IoU threshold</label><input type="range" id="nmsthr" min="0.1" max="0.95" step="0.05" value="0.5"><b id="nmsthrv">0.50</b></div>
+      <div class="row"><label for="nmsmin">min score</label><input type="range" id="nmsmin" min="0.05" max="0.8" step="0.05" value="0.25"><b id="nmsminv">0.25</b></div>
+      <div class="row"><button class="act" id="nmsstep">step</button><button class="act" id="nmsplay">play</button><button class="act" id="nmsall">finish</button><button class="act" id="nmsreset">reset</button></div>
+      <div id="nmsstatus" style="margin-top:4px"></div>
+    </div>
+    <div class="card"><h3>Boxes, best first</h3><div class="list" id="nmslist"></div></div>
+  </div>
+</section>
+
+<section id="pr">
+  <div class="stage"><canvas id="cpr" width="720" height="540"></canvas>
+    <div class="row" style="margin:8px 2px 0"><label for="primg">image</label><select id="primg"></select>
+      <span class="key"><span style="background:var(--green)"></span>TP <span style="background:var(--red)"></span>FP <span style="background:var(--gold)"></span>FN (missed)</span></div></div>
+  <div class="side">
+    <div class="card"><h3>Score threshold</h3>
+      <div class="row"><label for="prthr">keep boxes with score ≥</label><input type="range" id="prthr" min="0.05" max="0.95" step="0.01" value="0.25"><b id="prthrv">0.25</b></div>
+      <div class="row"><label for="priou">IoU needed for a TP</label><select id="priou"><option>0.5</option><option>0.75</option><option>0.9</option></select></div>
+      <div id="prcounts" class="formula"></div>
+    </div>
+    <div class="card"><h3>Precision-recall curve (class person, all images)</h3>
+      <canvas id="ccurve" width="420" height="320"></canvas>
+      <div id="prap" style="margin-top:4px"></div>
+    </div>
+  </div>
+</section>
+</main>
+<footer>Detections: YOLO11n (NMS tab, its own NMS switched off) and YOLO26n (precision-recall tab) from Ultralytics. Photos: the Ultralytics sample image bus.jpg; COCO val2017 images (Lin et al., 2014) from Flickr under CC BY 2.0: <span id="credits"></span>.</footer>
+
+<script>
+const DATA = {"nms_bus":{"w":810,"h":1080,"boxes":[[3.700000047683716,229.39999389648438,796.2000122070312,728.4000244140625],[20.200000762939453,230.5,806.7999877929688,735.2999877929688],[4.699999809265137,231.60000610351562,807.9000244140625,736.7999877929688],[671.0,394.79998779296875,809.7999877929688,878.7000122070312],[47.400001525878906,399.6000061035156,239.3000030517578,904.2000122070312],[49.099998474121094,397.8999938964844,240.89999389648438,903.5999755859375],[44.5,398.3999938964844,242.5,904.7000122070312],[670.4000244140625,392.29998779296875,809.0999755859375,878.2000122070312],[223.10000610351562,408.79998779296875,344.5,860.4000244140625],[6.800000190734863,232.6999969482422,802.7000122070312,740.9000244140625],[49.29999923706055,393.20001220703125,241.0,903.2999877929688],[669.9000244140625,393.6000061035156,809.7999877929688,876.9000244140625],[46.29999923706055,398.0,237.5,903.9000244140625],[46.900001525878906,398.3999938964844,240.5,904.2999877929688],[223.6999969482422,406.8999938964844,344.3999938964844,859.7999877929688],[222.60000610351562,405.8999938964844,343.3999938964844,861.5],[48.0,397.29998779296875,242.10000610351562,902.5],[222.8000030517578,408.29998779296875,343.3999938964844,863.7000122070312],[225.5,408.6000061035156,343.6000061035156,862.5],[221.89999389648438,407.79998779296875,344.3999938964844,860.5999755859375],[221.39999389648438,407.79998779296875,343.1000061035156,860.0999755859375],[45.5,398.29998779296875,241.60000610351562,904.2999877929688],[224.3000030517578,407.70001220703125,344.3999938964844,861.0],[671.5,394.0,809.2000122070312,878.2000122070312],[221.10000610351562,406.70001220703125,342.29998779296875,858.0999755859375],[43.400001525878906,398.1000061035156,240.10000610351562,901.4000244140625],[672.7999877929688,393.8999938964844,809.7999877929688,878.0],[0.0,556.0999755859375,69.0,872.2999877929688],[0.0,557.2000122070312,67.30000305175781,875.5999755859375],[0.0,556.7000122070312,67.5999984741211,882.4000244140625],[673.7999877929688,392.3999938964844,809.4000244140625,878.5],[0.20000000298023224,564.0999755859375,59.0,870.2000122070312],[0.10000000149011612,555.4000244140625,65.5,870.5999755859375],[0.10000000149011612,562.0,67.19999694824219,874.0],[0.20000000298023224,558.9000244140625,58.5,868.2999877929688],[0.0,595.2000122070312,67.69999694824219,871.0],[0.20000000298023224,557.0,58.79999923706055,871.5],[0.20000000298023224,588.5999755859375,55.5,871.5999755859375],[0.10000000149011612,558.0999755859375,68.30000305175781,870.2999877929688],[668.7000122070312,822.5999755859375,809.4000244140625,884.4000244140625],[669.0,822.9000244140625,809.2999877929688,883.7000122070312],[0.20000000298023224,557.2000122070312,56.900001525878906,872.2000122070312],[668.9000244140625,823.5,809.5,883.4000244140625],[669.2999877929688,823.0999755859375,808.5999755859375,883.4000244140625],[655.5,622.0999755859375,692.0,715.7999877929688],[0.20000000298023224,601.0,49.400001525878906,870.5999755859375],[653.5,622.7999877929688,693.0999755859375,715.7000122070312],[0.20000000298023224,618.0,68.30000305175781,868.2999877929688],[667.9000244140625,824.0999755859375,809.5,884.4000244140625],[655.4000244140625,621.2999877929688,691.5999755859375,715.9000244140625],[423.29998779296875,659.7999877929688,461.3999938964844,763.5],[101.69999694824219,465.5,203.10000610351562,604.5999755859375],[0.20000000298023224,250.5,33.70000076293945,323.8999938964844],[423.1000061035156,660.0999755859375,461.20001220703125,763.0999755859375],[671.2999877929688,399.8999938964844,809.2999877929688,880.2000122070312],[0.10000000149011612,251.8000030517578,33.099998474121094,322.20001220703125],[654.5,622.5999755859375,690.9000244140625,714.7000122070312]],"scores":[0.9409999847412109,0.9399999976158142,0.9169999957084656,0.8880000114440918,0.8790000081062317,0.8700000047683716,0.8700000047683716,0.8679999709129333,0.8560000061988831,0.8550000190734863,0.8399999737739563,0.8370000123977661,0.8330000042915344,0.8270000219345093,0.824999988079071,0.8240000009536743,0.8220000267028809,0.8149999976158142,0.8090000152587891,0.8069999814033508,0.8069999814033508,0.8009999990463257,0.800000011920929,0.7910000085830688,0.7839999794960022,0.7549999952316284,0.699999988079071,0.621999979019165,0.5860000252723694,0.5569999814033508,0.5189999938011169,0.3889999985694885,0.30799999833106995,0.28600001335144043,0.26600000262260437,0.21400000154972076,0.19200000166893005,0.17599999904632568,0.16899999976158142,0.125,0.12399999797344208,0.11999999731779099,0.10599999874830246,0.09700000286102295,0.09200000017881393,0.09200000017881393,0.09099999815225601,0.07199999690055847,0.07000000029802322,0.0689999982714653,0.0689999982714653,0.06300000101327896,0.06199999898672104,0.05999999865889549,0.05999999865889549,0.052000001072883606,0.050999999046325684],"cls":["bus","bus","bus","person","person","person","person","person","person","bus","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","skateboard","skateboard","person","skateboard","skateboard","fire hydrant","person","fire hydrant","person","skateboard","fire hydrant","fire hydrant","handbag","stop sign","fire hydrant","person","stop sign","fire hydrant"]},"pr_person":[{"file":"000000090891.jpg","w":640,"h":431,"gt":[[244.1,181.4,369.0,411.9],[425.2,185.0,538.5,369.0],[517.7,141.5,611.6,377.3],[143.8,187.9,235.1,371.6],[51.1,105.4,163.9,425.7]],"boxes":[[240.60000610351562,180.1999969482422,366.29998779296875,406.70001220703125],[50.70000076293945,109.19999694824219,160.10000610351562,429.8999938964844],[144.5,190.89999389648438,235.5,375.70001220703125],[428.1000061035156,186.8000030517578,536.0,368.79998779296875],[510.70001220703125,143.89999389648438,608.0999755859375,379.70001220703125]],"scores":[0.8700000047683716,0.8650000095367432,0.8529999852180481,0.7639999985694885,0.7580000162124634],"flickr":"http://farm7.staticflickr.com/6145/5938772497_5a89d3ec7c_z.jpg","licence":"CC BY 2.0"},{"file":"000000085157.jpg","w":640,"h":480,"gt":[[230.3,113.1,343.3,261.6],[411.8,88.2,639.2,439.3],[0.0,98.4,258.4,480.0],[139.2,124.0,217.9,284.8],[304.6,114.8,545.2,472.2],[485.9,93.2,612.7,251.4],[0.9,107.3,49.4,188.0]],"boxes":[[306.6000061035156,117.80000305175781,545.7999877929688,478.8999938964844],[0.5,98.30000305175781,240.89999389648438,478.3999938964844],[230.0,112.4000015258789,339.1000061035156,257.70001220703125],[484.20001220703125,92.0,616.0,249.39999389648438],[410.5,94.5,623.5,357.20001220703125],[131.89999389648438,123.9000015258789,216.5,291.6000061035156],[1.0,107.30000305175781,50.900001525878906,207.5],[0.20000000298023224,150.60000610351562,16.5,210.3000030517578],[130.5,122.80000305175781,237.8000030517578,466.6000061035156],[411.1000061035156,95.4000015258789,489.6000061035156,197.1999969482422],[133.5,125.0999984741211,208.0,211.1999969482422]],"scores":[0.8840000033378601,0.8679999709129333,0.8659999966621399,0.7879999876022339,0.625,0.25699999928474426,0.15800000727176666,0.1469999998807907,0.08799999952316284,0.061000000685453415,0.052000001072883606],"flickr":"http://farm3.staticflickr.com/2620/3776048035_fb7c6fc8d5_z.jpg","licence":"CC BY 2.0"},{"file":"000000363666.jpg","w":640,"h":419,"gt":[[420.9,65.7,638.3,410.6],[267.4,5.1,427.4,181.6],[16.9,39.5,219.4,414.3],[156.5,0.0,273.7,147.3],[0.9,12.2,58.4,128.1],[112.6,0.0,212.0,54.6]],"boxes":[[427.70001220703125,70.9000015258789,636.5,416.0],[266.0,5.900000095367432,428.6000061035156,181.1999969482422],[16.100000381469727,37.0,213.60000610351562,304.29998779296875],[154.0,1.2999999523162842,273.70001220703125,150.89999389648438],[0.10000000149011612,10.699999809265137,60.0,132.60000610351562],[132.89999389648438,0.30000001192092896,211.39999389648438,58.0],[427.8999938964844,177.8000030517578,526.2000122070312,270.8999938964844]],"scores":[0.9150000214576721,0.8980000019073486,0.8389999866485596,0.8270000219345093,0.8059999942779541,0.7630000114440918,0.10700000077486038],"flickr":"http://farm3.staticflickr.com/2854/9178936197_56a8862bd5_z.jpg","licence":"CC BY 2.0"},{"file":"000000240250.jpg","w":612,"h":612,"gt":[[200.0,8.4,511.1,388.4],[165.3,50.7,200.0,93.2],[38.2,14.1,117.5,200.1],[135.2,45.4,165.6,79.3],[122.0,63.6,170.8,173.5],[90.5,69.1,141.0,127.8],[259.6,102.3,481.7,222.6],[156.1,78.6,217.6,153.2],[0.0,0.0,62.6,323.3]],"boxes":[[197.5,15.800000190734863,510.6000061035156,387.1000061035156],[121.30000305175781,63.099998474121094,167.3000030517578,109.5999984741211],[0.10000000149011612,0.4000000059604645,66.30000305175781,263.70001220703125],[164.10000610351562,51.29999923706055,197.3000030517578,93.5999984741211],[159.8000030517578,77.9000015258789,220.3000030517578,161.5],[56.900001525878906,38.5,117.9000015258789,172.0],[91.69999694824219,68.0999984741211,143.5,132.0],[93.5999984741211,68.0999984741211,147.60000610351562,203.10000610351562],[140.0,47.0,169.5,82.69999694824219],[49.79999923706055,39.400001525878906,115.0999984741211,293.20001220703125],[141.1999969482422,77.19999694824219,222.39999389648438,208.1999969482422]],"scores":[0.8999999761581421,0.6600000262260437,0.6039999723434448,0.5429999828338623,0.4050000011920929,0.328000009059906,0.2879999876022339,0.13199999928474426,0.11400000005960464,0.08500000089406967,0.0729999989271164],"flickr":"http://farm9.staticflickr.com/8063/8171843756_30f1374f1b_z.jpg","licence":"CC BY 2.0"},{"file":"000000448076.jpg","w":640,"h":480,"gt":[[48.5,170.1,134.1,461.9],[114.4,171.1,196.2,394.4],[234.9,177.6,283.2,347.5],[309.3,168.2,355.5,346.2],[2.2,184.3,30.3,361.6],[266.9,178.9,317.2,364.5]],"boxes":[[48.400001525878906,169.10000610351562,135.3000030517578,462.0],[308.3999938964844,166.60000610351562,356.5,349.79998779296875],[108.30000305175781,167.5,193.10000610351562,400.79998779296875],[0.30000001192092896,182.6999969482422,32.900001525878906,360.5],[234.0,176.8000030517578,283.5,348.20001220703125],[265.0,178.3000030517578,317.70001220703125,362.5],[166.6999969482422,175.6999969482422,284.6000061035156,343.79998779296875]],"scores":[0.8619999885559082,0.8270000219345093,0.8159999847412109,0.8029999732971191,0.5889999866485596,0.574999988079071,0.07000000029802322],"flickr":"http://farm3.staticflickr.com/2125/2260856815_0c9c098fdd_z.jpg","licence":"CC BY 2.0"},{"file":"000000199771.jpg","w":640,"h":425,"gt":[[306.4,28.4,409.9,284.1],[244.8,104.1,343.4,270.9],[370.4,66.7,565.6,364.1],[544.4,23.9,640.0,399.2],[157.1,69.0,216.6,239.5],[0.0,90.4,87.8,227.3],[8.1,60.3,94.5,169.6],[149.0,75.5,192.9,241.6],[0.1,125.6,15.2,283.8],[36.5,55.3,230.2,416.1]],"boxes":[[542.0,18.700000762939453,639.9000244140625,393.8999938964844],[27.700000762939453,59.0,229.60000610351562,421.20001220703125],[243.5,28.399999618530273,416.0,283.6000061035156],[370.79998779296875,68.0,566.2999877929688,339.6000061035156],[154.1999969482422,67.30000305175781,223.0,236.60000610351562],[0.0,60.79999923706055,94.19999694824219,367.70001220703125],[245.3000030517578,110.19999694824219,334.70001220703125,266.79998779296875],[0.5,60.599998474121094,94.5999984741211,178.8000030517578],[1.100000023841858,97.19999694824219,58.400001525878906,178.39999389648438],[0.10000000149011612,185.39999389648438,28.799999237060547,284.20001220703125],[0.0,125.19999694824219,11.5,150.1999969482422],[0.0,96.5,60.70000076293945,293.8999938964844],[0.0,119.0999984741211,35.29999923706055,285.3999938964844],[39.70000076293945,91.0,88.0,152.0],[0.0,125.4000015258789,10.300000190734863,173.6999969482422]],"scores":[0.8960000276565552,0.8539999723434448,0.7910000085830688,0.6740000247955322,0.5889999866485596,0.4180000126361847,0.37700000405311584,0.3319999873638153,0.14499999582767487,0.1120000034570694,0.08100000023841858,0.07000000029802322,0.06499999761581421,0.057999998331069946,0.05000000074505806],"flickr":"http://farm6.staticflickr.com/5035/7115744429_7d4deeb996_z.jpg","licence":"CC BY 2.0"},{"file":"000000401862.jpg","w":640,"h":480,"gt":[[196.3,203.9,269.7,425.0],[261.6,243.9,310.7,415.2],[388.3,231.9,458.4,460.6],[283.8,233.2,311.4,313.7],[312.2,221.5,351.4,404.4],[438.4,226.8,481.8,442.5],[450.9,139.2,640.0,480.0],[264.1,222.1,284.4,251.9]],"boxes":[[448.79998779296875,145.5,640.0,478.1000061035156],[196.60000610351562,202.0,268.70001220703125,430.1000061035156],[388.1000061035156,228.89999389648438,455.1000061035156,461.20001220703125],[306.6000061035156,222.8000030517578,353.3999938964844,407.8999938964844],[260.29998779296875,243.1999969482422,308.29998779296875,414.70001220703125],[440.0,227.39999389648438,478.79998779296875,448.3999938964844],[440.79998779296875,226.3000030517578,480.70001220703125,321.79998779296875],[286.8999938964844,233.60000610351562,308.79998779296875,275.0],[261.29998779296875,220.39999389648438,288.79998779296875,249.60000610351562]],"scores":[0.9269999861717224,0.8429999947547913,0.8370000123977661,0.8190000057220459,0.8140000104904175,0.3799999952316284,0.21699999272823334,0.1899999976158142,0.09399999678134918],"flickr":"http://farm9.staticflickr.com/8540/8698627837_6d1fb59ce4_z.jpg","licence":"CC BY 2.0"},{"file":"000000294350.jpg","w":640,"h":425,"gt":[[135.8,134.1,205.8,326.8],[261.1,164.7,337.3,298.8],[524.0,126.4,638.3,425.0],[225.4,218.0,254.5,302.8],[323.1,190.4,366.0,269.3],[70.0,126.8,130.7,161.1],[232.2,90.5,519.6,425.0]],"boxes":[[230.6999969482422,90.9000015258789,515.7999877929688,419.8999938964844],[523.7000122070312,124.5999984741211,639.9000244140625,419.5],[321.1000061035156,184.8000030517578,366.0,282.70001220703125],[232.1999969482422,164.0,337.79998779296875,300.20001220703125],[136.60000610351562,133.8000030517578,208.3000030517578,335.70001220703125],[0.0,3.799999952316284,160.39999389648438,335.0],[226.3000030517578,195.3000030517578,259.1000061035156,299.0],[307.20001220703125,178.10000610351562,328.20001220703125,206.3000030517578],[136.8000030517578,134.39999389648438,176.1999969482422,186.39999389648438],[211.39999389648438,143.60000610351562,254.5,300.1000061035156],[137.3000030517578,134.8000030517578,174.8000030517578,161.89999389648438],[70.5999984741211,125.0,127.5999984741211,160.6999969482422],[57.20000076293945,131.8000030517578,206.60000610351562,336.5],[0.10000000149011612,60.400001525878906,57.599998474121094,289.70001220703125],[0.10000000149011612,63.099998474121094,18.600000381469727,147.60000610351562],[319.29998779296875,185.1999969482422,330.0,207.1999969482422]],"scores":[0.9269999861717224,0.902999997138977,0.7599999904632568,0.5540000200271606,0.25200000405311584,0.2290000021457672,0.13899999856948853,0.12999999523162842,0.11599999666213989,0.09799999743700027,0.07599999755620956,0.06400000303983688,0.06400000303983688,0.05900000035762787,0.05700000002980232,0.052000001072883606],"flickr":"http://farm8.staticflickr.com/7147/6762303723_50e8ef095c_z.jpg","licence":"CC BY 2.0"}],"nms_sets":[{"name":"cat (one object)","img":"nms_cat","w":500,"h":375,"boxes":[[120.30000305175781,111.5,365.8999938964844,306.1000061035156],[120.5,110.9000015258789,364.6000061035156,306.79998779296875],[119.9000015258789,110.4000015258789,366.1000061035156,306.70001220703125],[120.0,110.9000015258789,296.20001220703125,306.6000061035156],[120.9000015258789,111.0999984741211,303.70001220703125,306.8999938964844],[1.100000023841858,298.0,405.70001220703125,374.29998779296875],[1.100000023841858,297.6000061035156,411.1000061035156,374.1000061035156],[1.2000000476837158,299.20001220703125,413.20001220703125,373.6000061035156],[3.0,284.70001220703125,418.70001220703125,374.29998779296875],[2.299999952316284,299.29998779296875,408.1000061035156,373.79998779296875],[2.0999999046325684,36.70000076293945,471.5,373.79998779296875],[120.0999984741211,110.9000015258789,292.3999938964844,306.20001220703125]],"scores":[0.7919999957084656,0.7279999852180481,0.6919999718666077,0.39500001072883606,0.3529999852180481,0.14800000190734863,0.0989999994635582,0.07900000363588333,0.07500000298023224,0.06700000166893005,0.06300000101327896,0.050999999046325684],"cls":["cat","cat","cat","cat","cat","sink","sink","sink","sink","sink","sink","cat"]},{"name":"bus (many objects)","img":"bus","w":810,"h":1080,"boxes":[[3.700000047683716,229.39999389648438,796.2000122070312,728.4000244140625],[20.200000762939453,230.5,806.7999877929688,735.2999877929688],[4.699999809265137,231.60000610351562,807.9000244140625,736.7999877929688],[671.0,394.79998779296875,809.7999877929688,878.7000122070312],[47.400001525878906,399.6000061035156,239.3000030517578,904.2000122070312],[49.099998474121094,397.8999938964844,240.89999389648438,903.5999755859375],[44.5,398.3999938964844,242.5,904.7000122070312],[670.4000244140625,392.29998779296875,809.0999755859375,878.2000122070312],[223.10000610351562,408.79998779296875,344.5,860.4000244140625],[6.800000190734863,232.6999969482422,802.7000122070312,740.9000244140625],[49.29999923706055,393.20001220703125,241.0,903.2999877929688],[669.9000244140625,393.6000061035156,809.7999877929688,876.9000244140625],[46.29999923706055,398.0,237.5,903.9000244140625],[46.900001525878906,398.3999938964844,240.5,904.2999877929688],[223.6999969482422,406.8999938964844,344.3999938964844,859.7999877929688],[222.60000610351562,405.8999938964844,343.3999938964844,861.5],[48.0,397.29998779296875,242.10000610351562,902.5],[222.8000030517578,408.29998779296875,343.3999938964844,863.7000122070312],[225.5,408.6000061035156,343.6000061035156,862.5],[221.89999389648438,407.79998779296875,344.3999938964844,860.5999755859375],[221.39999389648438,407.79998779296875,343.1000061035156,860.0999755859375],[45.5,398.29998779296875,241.60000610351562,904.2999877929688],[224.3000030517578,407.70001220703125,344.3999938964844,861.0],[671.5,394.0,809.2000122070312,878.2000122070312],[221.10000610351562,406.70001220703125,342.29998779296875,858.0999755859375],[43.400001525878906,398.1000061035156,240.10000610351562,901.4000244140625],[672.7999877929688,393.8999938964844,809.7999877929688,878.0],[0.0,556.0999755859375,69.0,872.2999877929688],[0.0,557.2000122070312,67.30000305175781,875.5999755859375],[0.0,556.7000122070312,67.5999984741211,882.4000244140625],[673.7999877929688,392.3999938964844,809.4000244140625,878.5],[0.20000000298023224,564.0999755859375,59.0,870.2000122070312],[0.10000000149011612,555.4000244140625,65.5,870.5999755859375],[0.10000000149011612,562.0,67.19999694824219,874.0],[0.20000000298023224,558.9000244140625,58.5,868.2999877929688],[0.0,595.2000122070312,67.69999694824219,871.0],[0.20000000298023224,557.0,58.79999923706055,871.5],[0.20000000298023224,588.5999755859375,55.5,871.5999755859375],[0.10000000149011612,558.0999755859375,68.30000305175781,870.2999877929688],[668.7000122070312,822.5999755859375,809.4000244140625,884.4000244140625],[669.0,822.9000244140625,809.2999877929688,883.7000122070312],[0.20000000298023224,557.2000122070312,56.900001525878906,872.2000122070312],[668.9000244140625,823.5,809.5,883.4000244140625],[669.2999877929688,823.0999755859375,808.5999755859375,883.4000244140625],[655.5,622.0999755859375,692.0,715.7999877929688],[0.20000000298023224,601.0,49.400001525878906,870.5999755859375],[653.5,622.7999877929688,693.0999755859375,715.7000122070312],[0.20000000298023224,618.0,68.30000305175781,868.2999877929688],[667.9000244140625,824.0999755859375,809.5,884.4000244140625],[655.4000244140625,621.2999877929688,691.5999755859375,715.9000244140625],[423.29998779296875,659.7999877929688,461.3999938964844,763.5],[101.69999694824219,465.5,203.10000610351562,604.5999755859375],[0.20000000298023224,250.5,33.70000076293945,323.8999938964844],[423.1000061035156,660.0999755859375,461.20001220703125,763.0999755859375],[671.2999877929688,399.8999938964844,809.2999877929688,880.2000122070312],[0.10000000149011612,251.8000030517578,33.099998474121094,322.20001220703125],[654.5,622.5999755859375,690.9000244140625,714.7000122070312]],"scores":[0.9409999847412109,0.9399999976158142,0.9169999957084656,0.8880000114440918,0.8790000081062317,0.8700000047683716,0.8700000047683716,0.8679999709129333,0.8560000061988831,0.8550000190734863,0.8399999737739563,0.8370000123977661,0.8330000042915344,0.8270000219345093,0.824999988079071,0.8240000009536743,0.8220000267028809,0.8149999976158142,0.8090000152587891,0.8069999814033508,0.8069999814033508,0.8009999990463257,0.800000011920929,0.7910000085830688,0.7839999794960022,0.7549999952316284,0.699999988079071,0.621999979019165,0.5860000252723694,0.5569999814033508,0.5189999938011169,0.3889999985694885,0.30799999833106995,0.28600001335144043,0.26600000262260437,0.21400000154972076,0.19200000166893005,0.17599999904632568,0.16899999976158142,0.125,0.12399999797344208,0.11999999731779099,0.10599999874830246,0.09700000286102295,0.09200000017881393,0.09200000017881393,0.09099999815225601,0.07199999690055847,0.07000000029802322,0.0689999982714653,0.0689999982714653,0.06300000101327896,0.06199999898672104,0.05999999865889549,0.05999999865889549,0.052000001072883606,0.050999999046325684],"cls":["bus","bus","bus","person","person","person","person","person","person","bus","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","person","skateboard","skateboard","person","skateboard","skateboard","fire hydrant","person","fire hydrant","person","skateboard","fire hydrant","fire hydrant","handbag","stop sign","fire hydrant","person","stop sign","fire hydrant"]}]};
+const IMGS = {"bus": "images/bus.jpg", "nms_cat": "images/cat_000000558073.jpg", "000000090891.jpg": "images/000000090891.jpg", "000000085157.jpg": "images/000000085157.jpg", "000000363666.jpg": "images/000000363666.jpg", "000000240250.jpg": "images/000000240250.jpg", "000000448076.jpg": "images/000000448076.jpg", "000000199771.jpg": "images/000000199771.jpg", "000000401862.jpg": "images/000000401862.jpg", "000000294350.jpg": "images/000000294350.jpg"};
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.tab));
+  draw();
+});
+function iou(a, b) {
+  const w = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+  const h = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  const inter = w * h, ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter;
+  return ua > 0 ? inter / ua : 0;
+}
+function pos(ev, cv) { const r = cv.getBoundingClientRect(); return [(ev.clientX - r.left) * cv.width / r.width, (ev.clientY - r.top) * cv.height / r.height]; }
+function loadImg(src) { const im = new Image(); im.src = src; im.onload = draw; return im; }
+
+// ---------------- IoU
+const ciou = document.getElementById("ciou"), xiou = ciou.getContext("2d");
+let gt = [180, 120, 420, 340], pd = [280, 160, 520, 380], drag = null;
+const U = 20; // grid unit in pixels: coordinates shown in grid units
+function drawIoU() {
+  const W = ciou.width, H = ciou.height;
+  xiou.fillStyle = css("--bg"); xiou.fillRect(0, 0, W, H);
+  xiou.strokeStyle = css("--line"); xiou.lineWidth = 1;
+  for (let x = 0; x <= W; x += U) { xiou.beginPath(); xiou.moveTo(x, 0); xiou.lineTo(x, H); xiou.stroke(); }
+  for (let y = 0; y <= H; y += U) { xiou.beginPath(); xiou.moveTo(0, y); xiou.lineTo(W, y); xiou.stroke(); }
+  const ix = [Math.max(gt[0], pd[0]), Math.max(gt[1], pd[1]), Math.min(gt[2], pd[2]), Math.min(gt[3], pd[3])];
+  xiou.globalAlpha = .18; xiou.fillStyle = css("--blue");
+  xiou.fillRect(gt[0], gt[1], gt[2] - gt[0], gt[3] - gt[1]); xiou.fillRect(pd[0], pd[1], pd[2] - pd[0], pd[3] - pd[1]);
+  xiou.globalAlpha = 1;
+  if (ix[2] > ix[0] && ix[3] > ix[1]) { xiou.fillStyle = css("--gold"); xiou.globalAlpha = .75; xiou.fillRect(ix[0], ix[1], ix[2] - ix[0], ix[3] - ix[1]); xiou.globalAlpha = 1; }
+  for (const [b, c, t] of [[gt, css("--green"), "ground truth"], [pd, css("--orange"), "prediction"]]) {
+    xiou.strokeStyle = c; xiou.lineWidth = 4; xiou.setLineDash(b === pd ? [10, 6] : []); xiou.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); xiou.setLineDash([]);
+    xiou.fillStyle = c; for (const [x, y] of [[b[0], b[1]], [b[2], b[1]], [b[0], b[3]], [b[2], b[3]]]) xiou.fillRect(x - 6, y - 6, 12, 12);
+    xiou.font = "bold 16px Calibri, Arial"; xiou.fillText(t, b[0] + 4, b === gt ? b[1] - 8 : b[3] + 20);
+  }
+  const a = (gt[2] - gt[0]) * (gt[3] - gt[1]) / U / U, b = (pd[2] - pd[0]) * (pd[3] - pd[1]) / U / U;
+  const inter = Math.max(0, ix[2] - ix[0]) * Math.max(0, ix[3] - ix[1]) / U / U, v = iou(gt, pd), thr = +document.getElementById("iouthr").value;
+  document.getElementById("iouval").textContent = v.toFixed(2);
+  document.getElementById("iouform").innerHTML = `<span style="color:${css("--gold")};font-weight:700">${inter.toFixed(0)}</span> ÷ (${a.toFixed(0)} + ${b.toFixed(0)} − ${inter.toFixed(0)}) = ${inter.toFixed(0)} ÷ <span style="color:${css("--blue")};font-weight:700">${(a + b - inter).toFixed(0)}</span><br><span class="muted">overlap ÷ union, in grid squares</span>`;
+  document.getElementById("iouverdict").innerHTML = v >= thr ? `<span class="ok">correct detection (true positive)</span>` : `<span class="bad">wrong: counted as a false positive, and the object as missed</span>`;
+}
+function snap(v) { return Math.round(v / U) * U; }
+ciou.onpointerdown = ev => {
+  const [x, y] = pos(ev, ciou);
+  for (const b of [pd, gt]) {
+    const corners = [[0, 1], [2, 1], [0, 3], [2, 3]];
+    for (const [i, j] of corners) if (Math.abs(x - b[i]) < 12 && Math.abs(y - b[j]) < 12) { drag = { b, i, j }; ciou.setPointerCapture(ev.pointerId); return; }
+  }
+  for (const b of [pd, gt]) if (x > b[0] && x < b[2] && y > b[1] && y < b[3]) { drag = { b, dx: x - b[0], dy: y - b[1] }; ciou.setPointerCapture(ev.pointerId); return; }
+};
+ciou.onpointermove = ev => {
+  if (!drag) return; const [x, y] = pos(ev, ciou), b = drag.b;
+  if (drag.i !== undefined) {
+    b[drag.i] = snap(Math.min(Math.max(x, 0), ciou.width)); b[drag.j] = snap(Math.min(Math.max(y, 0), ciou.height));
+    if (b[2] - b[0] < U) b[drag.i === 0 ? 0 : 2] = drag.i === 0 ? b[2] - U : b[0] + U;
+    if (b[3] - b[1] < U) b[drag.j === 1 ? 1 : 3] = drag.j === 1 ? b[3] - U : b[1] + U;
+  } else {
+    const w = b[2] - b[0], h = b[3] - b[1];
+    b[0] = snap(Math.min(Math.max(x - drag.dx, 0), ciou.width - w)); b[1] = snap(Math.min(Math.max(y - drag.dy, 0), ciou.height - h)); b[2] = b[0] + w; b[3] = b[1] + h;
+  }
+  drawIoU();
+};
+ciou.onpointerup = () => drag = null;
+document.getElementById("iouthr").oninput = e => { document.getElementById("iouthrv").textContent = (+e.target.value).toFixed(2); drawIoU(); };
+document.getElementById("ioureset").onclick = () => { gt = [180, 120, 420, 340]; pd = [280, 160, 520, 380]; drawIoU(); };
+document.getElementById("iouhalf").onclick = () => { const w = gt[2] - gt[0]; pd = [gt[0] + snap(w / 2), gt[1], gt[2] + snap(w / 2), gt[3]]; drawIoU(); };
+document.getElementById("iousmall").onclick = () => { gt = [300, 200, 340, 240]; pd = [320, 200, 360, 240]; drawIoU(); };
+
+// ---------------- NMS
+const cnms = document.getElementById("cnms"), xnms = cnms.getContext("2d");
+const nmsImgs = {};
+let nmsState = null, timer = null;
+const CLS_COL = { person: "--blue", bus: "--orange", cat: "--orange" };
+function nmsSet() { return DATA.nms_sets[+document.getElementById("nmsimg").value]; }
+function nmsInit() {
+  const D = nmsSet(), min = +document.getElementById("nmsmin").value;
+  const boxes = D.boxes.map((b, i) => ({ b, s: D.scores[i], c: D.cls[i], st: "wait" })).filter(o => o.s >= min).sort((p, q) => q.s - p.s);
+  nmsState = { boxes, cur: null, done: false, kept: 0, removed: 0 };
+  stopPlay(); drawNMS();
+}
+function nmsStep() {
+  const S = nmsState; if (S.done) return;
+  const thr = +document.getElementById("nmsthr").value;
+  const next = S.boxes.find(o => o.st === "wait");
+  if (!next) { S.done = true; S.cur = null; drawNMS(); return; }
+  next.st = "kept"; S.kept++; S.cur = next;
+  for (const o of S.boxes) if (o.st === "wait" && o.c === next.c && iou(o.b, next.b) > thr) { o.st = "gone"; o.by = next; o.iou = iou(o.b, next.b); S.removed++; }
+  if (!S.boxes.some(o => o.st === "wait")) S.done = true;
+  drawNMS();
+}
+function stopPlay() { if (timer) { clearInterval(timer); timer = null; document.getElementById("nmsplay").textContent = "play"; } }
+function drawNMS() {
+  if (!DATA) return; const D = nmsSet(), S = nmsState, sc = cnms.width / D.w;
+  cnms.height = Math.round(D.h * sc);
+  const pic = nmsImgs[D.img]; if (pic && pic.complete) xnms.drawImage(pic, 0, 0, cnms.width, cnms.height);
+  xnms.fillStyle = "rgba(255,255,255,.25)"; xnms.fillRect(0, 0, cnms.width, cnms.height);
+  for (const o of S.boxes) {
+    const [x1, y1, x2, y2] = o.b.map(v => v * sc);
+    if (o.st === "gone") { if (S.cur && o.by === S.cur) { xnms.strokeStyle = css("--red"); xnms.lineWidth = 3; xnms.setLineDash([6, 5]); xnms.strokeRect(x1, y1, x2 - x1, y2 - y1); xnms.setLineDash([]); } continue; }
+    xnms.strokeStyle = css(CLS_COL[o.c] || "--green"); xnms.lineWidth = o.st === "kept" ? 4 : 1.5;
+    xnms.globalAlpha = o.st === "kept" ? 1 : .8; xnms.strokeRect(x1, y1, x2 - x1, y2 - y1); xnms.globalAlpha = 1;
+    if (o.st === "kept") { xnms.fillStyle = css(CLS_COL[o.c] || "--green"); xnms.font = "bold 15px Calibri, Arial"; const t = `${o.c} ${o.s.toFixed(2)}`; xnms.fillRect(x1, y1 - 18, xnms.measureText(t).width + 8, 18); xnms.fillStyle = "#fff"; xnms.fillText(t, x1 + 4, y1 - 4); }
+  }
+  if (S.cur) { const [x1, y1, x2, y2] = S.cur.b.map(v => v * sc); xnms.strokeStyle = css("--green"); xnms.lineWidth = 6; xnms.strokeRect(x1 - 3, y1 - 3, x2 - x1 + 6, y2 - y1 + 6); }
+  const left = S.boxes.filter(o => o.st === "wait").length;
+  document.getElementById("nmsstatus").innerHTML = S.done ? `<span class="ok">done: ${S.kept} ${S.kept === 1 ? "box" : "boxes"} kept, ${S.removed} removed</span>` :
+    (S.cur ? `kept <b>${S.cur.c} ${S.cur.s.toFixed(2)}</b>; removed ${S.boxes.filter(o => o.by === S.cur).length} of its duplicates. ${left} boxes left to check.` : `${S.boxes.length} raw boxes from YOLO11n (its own NMS switched off). Press <b>step</b>.`);
+  document.getElementById("nmslist").innerHTML = S.boxes.map(o => `<div class="${o.st === "kept" ? "kept" : o.st === "gone" ? "gone" : ""} ${o === S.cur ? "cur" : ""}"><span>${o.c} ${o.s.toFixed(3)}</span><span>${o.st === "gone" ? "removed, IoU " + o.iou.toFixed(2) : o.st === "kept" ? "kept" : ""}</span></div>`).join("");
+}
+document.getElementById("nmsstep").onclick = () => { stopPlay(); nmsStep(); };
+document.getElementById("nmsall").onclick = () => { stopPlay(); while (!nmsState.done) nmsStep(); };
+document.getElementById("nmsreset").onclick = nmsInit;
+document.getElementById("nmsplay").onclick = e => { if (timer) return stopPlay(); e.target.textContent = "pause"; timer = setInterval(() => { nmsStep(); if (nmsState.done) stopPlay(); }, 900); };
+document.getElementById("nmsthr").oninput = e => { document.getElementById("nmsthrv").textContent = (+e.target.value).toFixed(2); nmsInit(); };
+document.getElementById("nmsimg").onchange = nmsInit;
+document.getElementById("nmsmin").oninput = e => { document.getElementById("nmsminv").textContent = (+e.target.value).toFixed(2); nmsInit(); };
+
+// ---------------- Precision / recall
+const cpr = document.getElementById("cpr"), xpr = cpr.getContext("2d"), ccur = document.getElementById("ccurve"), xcur = ccur.getContext("2d");
+const prImgs = {};
+function matchImage(im, thrIoU) {
+  // greedy matching from the highest score down; returns tp flag per prediction (sorted) and matched GT flags
+  const order = im.scores.map((s, i) => i).sort((a, b) => im.scores[b] - im.scores[a]);
+  const matched = im.gt.map(() => false), tp = [];
+  for (const i of order) {
+    let best = -1, bv = -1;
+    im.gt.forEach((g, j) => { if (!matched[j]) { const v = iou(im.boxes[i], g); if (v > bv) { bv = v; best = j; } } });
+    if (best >= 0 && bv >= thrIoU) { matched[best] = true; tp.push([i, 1, best]); } else tp.push([i, 0, -1]);
+  }
+  return tp;
+}
+function curve(thrIoU) {
+  let all = [], ngt = 0;
+  for (const im of DATA.pr_person) { ngt += im.gt.length; for (const [i, t] of matchImage(im, thrIoU)) all.push([im.scores[i], t]); }
+  all.sort((a, b) => b[0] - a[0]);
+  let c = 0; const pts = all.map(([s, t], k) => { c += t; return { s, r: c / ngt, p: c / (k + 1) }; });
+  const best = pts.map(o => o.p); for (let k = best.length - 2; k >= 0; k--) best[k] = Math.max(best[k], best[k + 1]);
+  let ap = 0, prev = 0; pts.forEach((o, k) => { ap += (o.r - prev) * best[k]; prev = o.r; });
+  return { pts, best, ap, ngt };
+}
+function drawPR() {
+  if (!DATA) return;
+  const thr = +document.getElementById("prthr").value, thrIoU = +document.getElementById("priou").value;
+  const im = DATA.pr_person[+document.getElementById("primg").value], pic = prImgs[im.file];
+  const sc = cpr.width / im.w; cpr.height = Math.round(im.h * sc);
+  if (pic && pic.complete) xpr.drawImage(pic, 0, 0, cpr.width, cpr.height);
+  const m = matchImage(im, thrIoU);
+  // matches are computed on all predictions; at a threshold we keep the prefix with score >= thr
+  const kept = m.filter(([i]) => im.scores[i] >= thr);
+  const keptMatch = matchImage({ ...im, boxes: kept.map(([i]) => im.boxes[i]), scores: kept.map(([i]) => im.scores[i]) }, thrIoU);
+  const found = new Set(keptMatch.filter(x => x[1]).map(x => x[2]));
+  im.gt.forEach((g, j) => { if (!found.has(j)) { const [x1, y1, x2, y2] = g.map(v => v * sc); xpr.strokeStyle = css("--gold"); xpr.lineWidth = 3; xpr.setLineDash([7, 5]); xpr.strokeRect(x1, y1, x2 - x1, y2 - y1); xpr.setLineDash([]); } });
+  let tp = 0, fp = 0;
+  keptMatch.forEach(([i, t]) => { const b = kept[i] ? im.boxes[kept[i][0]] : null; if (!b) return; const [x1, y1, x2, y2] = b.map(v => v * sc); xpr.strokeStyle = t ? css("--green") : css("--red"); xpr.lineWidth = 3; xpr.strokeRect(x1, y1, x2 - x1, y2 - y1); t ? tp++ : fp++; });
+  const fn = im.gt.length - tp;
+  document.getElementById("prcounts").innerHTML = `this image: TP <b class="ok">${tp}</b> · FP <b class="bad">${fp}</b> · FN <b style="color:${css("--gold")}">${fn}</b><br>precision ${tp + fp ? (tp / (tp + fp)).toFixed(2) : "–"} · recall ${im.gt.length ? (tp / im.gt.length).toFixed(2) : "–"}`;
+  // curve over all images
+  const C = curve(thrIoU), W = ccur.width, H = ccur.height, L = 58, B = 36, T = 10, R = 12;
+  const X = r => L + r * (W - L - R), Y = p => H - B - p * (H - B - T);
+  xcur.fillStyle = css("--bg"); xcur.fillRect(0, 0, W, H);
+  xcur.strokeStyle = css("--line"); xcur.lineWidth = 1; xcur.fillStyle = css("--muted"); xcur.font = "13px Calibri, Arial";
+  for (let k = 0; k <= 5; k++) { const v = k / 5; xcur.beginPath(); xcur.moveTo(X(0), Y(v)); xcur.lineTo(X(1), Y(v)); xcur.stroke(); xcur.fillText(v.toFixed(1), 26, Y(v) + 4); xcur.fillText(v.toFixed(1), X(v) - 8, H - B + 16); }
+  xcur.fillText("recall", X(.5) - 16, H - 4); xcur.save(); xcur.translate(16, Y(.5) + 28); xcur.rotate(-Math.PI / 2); xcur.fillText("precision", 0, 0); xcur.restore();
+  xcur.fillStyle = "rgba(42,120,214,.18)"; xcur.beginPath(); xcur.moveTo(X(0), Y(0)); let pr = 0;
+  C.pts.forEach((o, k) => { xcur.lineTo(X(pr), Y(C.best[k])); xcur.lineTo(X(o.r), Y(C.best[k])); pr = o.r; }); xcur.lineTo(X(pr), Y(0)); xcur.closePath(); xcur.fill();
+  xcur.strokeStyle = css("--blue"); xcur.lineWidth = 2; xcur.beginPath(); C.pts.forEach((o, k) => k ? xcur.lineTo(X(o.r), Y(o.p)) : xcur.moveTo(X(o.r), Y(o.p))); xcur.stroke();
+  const at = C.pts.filter(o => o.s >= thr).pop();
+  if (at) { xcur.fillStyle = css("--orange"); xcur.beginPath(); xcur.arc(X(at.r), Y(at.p), 7, 0, 7); xcur.fill(); }
+  document.getElementById("prap").innerHTML = `${C.ngt} people in ${DATA.pr_person.length} images. At score ≥ ${thr.toFixed(2)}: precision <b>${at ? at.p.toFixed(2) : "–"}</b>, recall <b>${at ? at.r.toFixed(2) : "0.00"}</b> (orange dot).<br>AP@${thrIoU} = shaded area = <b>${C.ap.toFixed(2)}</b>`;
+}
+document.getElementById("prthr").oninput = e => { document.getElementById("prthrv").textContent = (+e.target.value).toFixed(2); drawPR(); };
+document.getElementById("priou").onchange = drawPR; document.getElementById("primg").onchange = drawPR;
+
+function draw() { drawIoU(); if (DATA) { drawNMS(); drawPR(); } }
+if (DATA) {
+  DATA.pr_person.forEach((im, k) => { prImgs[im.file] = loadImg(IMGS[im.file]); const o = document.createElement("option"); o.value = k; o.textContent = `${im.file} (${im.gt.length} people)`; if (im.file === "000000199771.jpg") o.selected = true; document.getElementById("primg").appendChild(o); });
+  DATA.nms_sets.forEach((d, k) => { nmsImgs[d.img] = loadImg(IMGS[d.img]); const o = document.createElement("option"); o.value = k; o.textContent = d.name; document.getElementById("nmsimg").appendChild(o); });
+  nmsInit();
+  document.getElementById("credits").innerHTML = DATA.pr_person.map(im => `<a href="${im.flickr}">${im.file}</a>`).join(", ");
+}
+draw();
+</script>
+</body>
+</html>
